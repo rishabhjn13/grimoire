@@ -18,13 +18,17 @@ export interface UploadedDoc {
   fileName: string;
   totalPages: number;
   totalChunks: number;
+  fileUrl?: string;
 }
+
 
 export interface IngestResponse {
   msg?: string;
+  error?: string;
   totalPages?: number;
   totalChunks?: number;
-  error?: string;
+  suggestedQuestions?: string[];
+  fileUrl?: string;
 }
 
 export interface ChatResponse {

@@ -5,22 +5,29 @@ export async function GET() {
   try {
     const { data, error } = await supabaseClient
       .from("documents")
-      .select("file_name, page_number");
+      .select("file_name, page_number, file_url"); // <-- snake_case
 
     if (error) throw error;
 
-    const docMap = new Map<string, { file_name: string; chunks: number; pages: Set<number> }>();
+    const docMap = new Map<
+      string,
+      { file_name: string; chunks: number; pages: Set<number>; fileUrl: string }
+    >();
 
     for (const row of data ?? []) {
       const existing = docMap.get(row.file_name);
       if (existing) {
         existing.chunks += 1;
         existing.pages.add(row.page_number);
+        if (!existing.fileUrl && row.file_url) {
+          existing.fileUrl = row.file_url;
+        }
       } else {
         docMap.set(row.file_name, {
           file_name: row.file_name,
           chunks: 1,
           pages: new Set([row.page_number]),
+          fileUrl: row.file_url ?? "", // <-- snake_case
         });
       }
     }
@@ -29,6 +36,7 @@ export async function GET() {
       fileName: doc.file_name,
       totalChunks: doc.chunks,
       totalPages: doc.pages.size,
+      fileUrl: doc.fileUrl,
     }));
 
     return NextResponse.json({ documents });
@@ -40,6 +48,7 @@ export async function GET() {
     );
   }
 }
+
 export async function DELETE(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}));
@@ -57,7 +66,7 @@ export async function DELETE(req: NextRequest) {
       .from("documents")
       .delete()
       .eq("file_name", fileName)
-      .select("id");
+      .select("id, file_hash");
 
     if (error) {
       throw error;
@@ -68,6 +77,29 @@ export async function DELETE(req: NextRequest) {
         { error: `No document found with name "${fileName}"` },
         { status: 404 }
       );
+    }
+
+    // Delete the corresponding file(s) from Supabase Storage
+    const extIdx = fileName.lastIndexOf(".");
+    const ext = extIdx === -1 ? "" : fileName.slice(extIdx).toLowerCase();
+
+    const storagePaths = Array.from(
+      new Set(
+        data
+          .map((row) => row.file_hash)
+          .filter((hash): hash is string => typeof hash === "string" && hash.length > 0)
+          .map((hash) => `${hash}${ext}`)
+      )
+    );
+
+    if (storagePaths.length > 0) {
+      const { error: storageError } = await supabaseClient.storage
+        .from("documents")
+        .remove(storagePaths);
+
+      if (storageError) {
+        console.warn("Storage cleanup skipped:", storageError);
+      }
     }
 
     return NextResponse.json({

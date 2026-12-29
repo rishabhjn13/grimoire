@@ -13,8 +13,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PDF RAG Chat",
-  description: "Chat with your PDFs using Retrieval-Augmented Generation",
+  title: "Grimoire | Where your pages speak",
+  description:
+    "Upload PDF, DOCX, Markdown or text files and get answers with page citations.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

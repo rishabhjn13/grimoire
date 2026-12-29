@@ -2,7 +2,8 @@
 
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMessage } from "@/interfaces/chat";
-import { FOCUS_RING, ICONS, Icon } from "@/components/ui";
+import { LuCheck, LuChevronDown, LuCopy, LuLibrary } from "react-icons/lu";
+import { FOCUS_RING, FileIcon } from "@/components/ui";
 
 export function AssistantMessage({ message }: { message: ChatMessage }) {
   const [isOpen, setIsOpen] = useState(false);
@@ -58,12 +59,12 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
               title={
                 available ? `Show source from page ${page}` : "No source chunk for this page"
               }
-              className={`mx-0.5 inline-flex items-center rounded-full border px-2 align-baseline text-xs font-medium leading-5 tabular-nums transition ${FOCUS_RING} ${
+              className={`mx-0.5 inline-flex items-center rounded-full px-2 align-baseline text-xs font-medium leading-5 tabular-nums transition ${FOCUS_RING} ${
                 !available
-                  ? "cursor-default border-zinc-800 text-zinc-500"
+                  ? "cursor-default bg-[var(--fill)] text-[var(--label-3)]"
                   : isOpen && activePage === page
-                  ? "border-indigo-500 bg-indigo-500 text-white"
-                  : "border-indigo-500/30 bg-indigo-500/10 text-indigo-300 hover:border-indigo-500 hover:bg-indigo-500/20"
+                  ? "bg-[var(--accent)] text-white"
+                  : "bg-[var(--tint)] text-[var(--link)] hover:brightness-125"
               }`}
             >
               Page {page}
@@ -76,27 +77,28 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
     return (
       <div
         role="alert"
-        className="rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+        className="rounded-2xl bg-[var(--red-tint)] px-4 py-3 text-sm text-[var(--red)]"
       >
         {message.content}
       </div>
     );
   }
 
-  const actionClass = `flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-zinc-400 transition hover:bg-zinc-900 hover:text-zinc-100 ${FOCUS_RING}`;
+  const actionClass = `flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-[var(--label-2)] transition hover:bg-[var(--fill)] hover:text-[var(--label)] active:scale-95 ${FOCUS_RING}`;
 
   return (
     <article className="min-w-0">
-      <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-zinc-100">
+      <div className="whitespace-pre-wrap break-words text-[17px] leading-relaxed text-[var(--label)]">
         {renderAnswer()}
       </div>
 
-      <div className="-ml-2.5 mt-2 flex items-center gap-1">
+      <div className="-ml-3 mt-2 flex items-center gap-1">
         <button type="button" onClick={handleCopy} className={actionClass}>
-          <Icon
-            path={copied ? ICONS.check : ICONS.copy}
-            className={`h-3.5 w-3.5 ${copied ? "text-emerald-400" : ""}`}
-          />
+          {copied ? (
+            <LuCheck aria-hidden="true" className="h-3.5 w-3.5 text-[var(--green)]" />
+          ) : (
+            <LuCopy aria-hidden="true" className="h-3.5 w-3.5 text-[#0a84ff]" />
+          )}
           {copied ? "Copied" : "Copy"}
         </button>
         {sources.length > 0 && (
@@ -109,10 +111,11 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
             }}
             className={actionClass}
           >
+            <LuLibrary aria-hidden="true" className="h-3.5 w-3.5 text-[#ff9f0a]" />
             <span className="tabular-nums">Sources ({sources.length})</span>
-            <Icon
-              path={ICONS.chevron}
-              className={`h-3.5 w-3.5 transition-transform ${isOpen ? "rotate-180" : ""}`}
+            <LuChevronDown
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 text-[#bf5af2] transition-transform ${isOpen ? "rotate-180" : ""}`}
             />
           </button>
         )}
@@ -127,33 +130,39 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
               <li
                 key={`${source.id}-${i}`}
                 ref={i === firstMatchIndex ? firstMatchRef : undefined}
-                className={`rounded-xl border p-3 transition ${
+                className={`scroll-mb-40 scroll-mt-20 rounded-2xl border p-4 transition ${
                   highlighted
-                    ? "border-indigo-500 bg-indigo-500/10"
-                    : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
+                    ? "border-[var(--accent)] bg-[var(--tint)]"
+                    : "border-transparent bg-[var(--surface)]"
                 }`}
               >
                 <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="truncate font-medium text-zinc-200" title={source.file_name}>
-                    {source.file_name}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <FileIcon fileName={source.file_name} className="h-3.5 w-3.5" />
+                    <span
+                      className="truncate font-semibold text-[var(--label)]"
+                      title={source.file_name}
+                    >
+                      {source.file_name}
+                    </span>
                   </span>
-                  <span className="shrink-0 tabular-nums text-zinc-400">
+                  <span className="shrink-0 tabular-nums text-[var(--label-2)]">
                     Page {source.page_number}
                   </span>
                 </div>
                 <div className="mt-2 flex items-center gap-2">
-                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-zinc-800">
+                  <div className="h-1 flex-1 overflow-hidden rounded-full bg-[var(--fill)]">
                     <div
-                      className="h-full rounded-full bg-indigo-500"
+                      className="h-full rounded-full bg-[var(--accent)]"
                       style={{ width: `${percent}%` }}
                     />
                   </div>
-                  <span className="w-12 text-right text-xs tabular-nums text-zinc-400">
+                  <span className="w-12 text-right text-xs tabular-nums text-[var(--label-2)]">
                     {(source.similarity * 100).toFixed(1)}%
                   </span>
                 </div>
                 <p
-                  className={`mt-2 break-words text-xs leading-relaxed text-zinc-400 ${
+                  className={`mt-2 break-words text-[13px] leading-relaxed text-[var(--label-2)] ${
                     highlighted ? "whitespace-pre-wrap" : "line-clamp-3"
                   }`}
                 >
