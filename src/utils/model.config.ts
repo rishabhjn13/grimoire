@@ -8,6 +8,6 @@ export const gemini = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
 
 export const supabaseClient = createClient(
   env.NEXT_SUPABASE_URL,
-  env.NEXT_SUPABASE_SECRET_KEY
+  env.SUPABASE_SECRET_KEY
 );
 export const groq = new Groq({ apiKey: env.GROQ_API_KEY });
