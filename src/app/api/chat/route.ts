@@ -1,6 +1,7 @@
 import { groq, gemini, supabaseClient } from "@/utils/model.config";
 import { NextRequest, NextResponse } from "next/server";
 import { DocumentMatch } from "@/interfaces/document";
+import { createServerSupabaseClient } from "@/utils/supabase-server";
 
 type HistoryMessage = { role: "user" | "assistant"; content: string };
 
@@ -37,11 +38,24 @@ async function rewriteQuery(
 
 export async function POST(req: NextRequest) {
   try {
-    const { question, fileName, history = [] } = (await req.json()) as {
-      question: string;
-      fileName?: string | null;
-      history?: HistoryMessage[];
-    };
+    // 1. Authenticate user via SSR cookies
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { question, fileName, history = [], conversationId } =
+      (await req.json()) as {
+        question: string;
+        fileName?: string | null;
+        history?: HistoryMessage[];
+        conversationId?: string | null;
+      };
 
     if (!question || typeof question !== "string" || !question.trim()) {
       return NextResponse.json(
@@ -49,6 +63,34 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    // 2. Ensure a conversation exists for this user (RLS enforced)
+    let activeConversationId: string;
+
+    if (conversationId) {
+      activeConversationId = conversationId;
+    } else {
+      const { data: conv, error: convErr } = await supabase
+        .from("conversations")
+        .insert({
+          user_id: user.id,
+          title: question.trim().slice(0, 60),
+        })
+        .select("id")
+        .single();
+
+      if (convErr) throw convErr;
+      activeConversationId = conv.id;
+    }
+
+    // 3. Save the user's message
+    const { error: userMsgErr } = await supabase.from("messages").insert({
+      conversation_id: activeConversationId,
+      user_id: user.id,
+      role: "user",
+      content: question.trim(),
+    });
+    if (userMsgErr) throw userMsgErr;
 
     const safeHistory = Array.isArray(history) ? history.slice(-4) : [];
     const searchQuery = await rewriteQuery(question, safeHistory);
@@ -71,9 +113,9 @@ export async function POST(req: NextRequest) {
         query_embedding: queryEmbedding,
         match_count: 5,
         filter_file_name: fileName ?? null,
+        filter_user_id: user.id,
       }
     );
-
 
     if (error) {
       throw error;
@@ -82,15 +124,28 @@ export async function POST(req: NextRequest) {
     const matchedDocs = (matches ?? []) as DocumentMatch[];
 
     if (matchedDocs.length === 0) {
-      return new Response(
-        "I couldn't find any relevant information in the uploaded documents.",
-        {
-          headers: {
-            "Content-Type": "text/plain; charset=utf-8",
-            "x-sources": encodeURIComponent(JSON.stringify([])),
-          },
-        }
-      );
+      const fallbackText =
+        "I couldn't find any relevant information in the uploaded documents.";
+
+      await supabase.from("messages").insert({
+        conversation_id: activeConversationId,
+        user_id: user.id,
+        role: "assistant",
+        content: fallbackText,
+      });
+
+      await supabase
+        .from("conversations")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", activeConversationId);
+
+      return new Response(fallbackText, {
+        headers: {
+          "Content-Type": "text/plain; charset=utf-8",
+          "x-sources": encodeURIComponent(JSON.stringify([])),
+          "x-conversation-id": activeConversationId,
+        },
+      });
     }
 
     const context = matchedDocs
@@ -116,6 +171,7 @@ export async function POST(req: NextRequest) {
     });
 
     const encoder = new TextEncoder();
+    let fullAssistantReply = "";
 
     const stream = new ReadableStream({
       async start(controller) {
@@ -123,8 +179,29 @@ export async function POST(req: NextRequest) {
           for await (const chunk of completion) {
             const token = chunk.choices[0]?.delta?.content ?? "";
             if (token) {
+              fullAssistantReply += token;
               controller.enqueue(encoder.encode(token));
             }
+          }
+
+          // 4. Save assistant reply & bump conversation timestamp once stream completes
+          if (fullAssistantReply.trim()) {
+            const { error: assistantMsgErr } = await supabase
+              .from("messages")
+              .insert({
+                conversation_id: activeConversationId,
+                user_id: user.id,
+                role: "assistant",
+                content: fullAssistantReply,
+              });
+            if (assistantMsgErr) {
+              console.error("Failed to save assistant message:", assistantMsgErr);
+            }
+
+            await supabase
+              .from("conversations")
+              .update({ updated_at: new Date().toISOString() })
+              .eq("id", activeConversationId);
           }
         } catch (err) {
           controller.error(err);
@@ -139,12 +216,16 @@ export async function POST(req: NextRequest) {
         "Content-Type": "text/plain; charset=utf-8",
         "Cache-Control": "no-cache",
         "x-sources": encodeURIComponent(JSON.stringify(matchedDocs)),
+        "x-conversation-id": activeConversationId,
       },
     });
   } catch (error) {
     console.error("Chat error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Error in POST /api/chat" },
+      {
+        error:
+          error instanceof Error ? error.message : "Error in POST /api/chat",
+      },
       { status: 500 }
     );
   }

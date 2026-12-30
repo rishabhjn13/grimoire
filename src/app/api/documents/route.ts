@@ -1,11 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseClient } from "@/utils/model.config";
+import { createServerSupabaseClient } from "@/utils/supabase-server";
 
 export async function GET() {
   try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const { data, error } = await supabaseClient
       .from("documents")
-      .select("file_name, page_number, file_url"); // <-- snake_case
+      .select("file_name, page_number, file_url")
+      .eq("user_id", user.id);
 
     if (error) throw error;
 
@@ -27,7 +39,7 @@ export async function GET() {
           file_name: row.file_name,
           chunks: 1,
           pages: new Set([row.page_number]),
-          fileUrl: row.file_url ?? "", // <-- snake_case
+          fileUrl: row.file_url ?? "",
         });
       }
     }
@@ -51,6 +63,16 @@ export async function GET() {
 
 export async function DELETE(req: NextRequest) {
   try {
+    const supabase = await createServerSupabaseClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+
+    if (authError || !user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     const body = await req.json().catch(() => ({}));
     const fileName =
       typeof body.fileName === "string" ? body.fileName.trim() : "";
@@ -65,6 +87,7 @@ export async function DELETE(req: NextRequest) {
     const { data, error } = await supabaseClient
       .from("documents")
       .delete()
+      .eq("user_id", user.id)
       .eq("file_name", fileName)
       .select("id, file_hash");
 
@@ -79,7 +102,7 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    // Delete the corresponding file(s) from Supabase Storage
+    // Delete only this user's file(s) from Supabase Storage
     const extIdx = fileName.lastIndexOf(".");
     const ext = extIdx === -1 ? "" : fileName.slice(extIdx).toLowerCase();
 
@@ -88,7 +111,7 @@ export async function DELETE(req: NextRequest) {
         data
           .map((row) => row.file_hash)
           .filter((hash): hash is string => typeof hash === "string" && hash.length > 0)
-          .map((hash) => `${hash}${ext}`)
+          .map((hash) => `${user.id}/${hash}${ext}`)
       )
     );
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDocumentProxy, extractText } from "unpdf";
 import { chunkText } from "@/lib/chunk";
 import { groq, gemini, supabaseClient } from "@/utils/model.config";
+import { createServerSupabaseClient } from "@/utils/supabase-server";
 
 import crypto from "crypto";
 import mammoth from "mammoth";
@@ -37,6 +38,7 @@ async function extractPages(
 
     throw new Error(`Unsupported file type: ${ext || "unknown"}`);
 }
+
 async function generateStarterQuestions(
     fileName: string,
     sampleChunks: string[]
@@ -46,7 +48,7 @@ async function generateStarterQuestions(
         const completion = await groq.chat.completions.create({
             model: "openai/gpt-oss-20b",
             temperature: 0.4,
-            max_tokens: 600, // <-- gives the reasoning model room to finish thinking
+            max_tokens: 600,
             messages: [
                 {
                     role: "system",
@@ -63,7 +65,6 @@ async function generateStarterQuestions(
         const raw = completion.choices[0]?.message?.content?.trim() ?? "";
         if (!raw) return [];
 
-        // Strip markdown code fences if the model wraps the JSON
         const cleaned = raw.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
         const parsed = JSON.parse(cleaned);
 
@@ -79,10 +80,19 @@ async function generateStarterQuestions(
     }
 }
 
-
-
 export async function POST(req: NextRequest) {
     try {
+        // 1. Authenticate user via SSR cookies
+        const supabase = await createServerSupabaseClient();
+        const {
+            data: { user },
+            error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError || !user) {
+            return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+        }
+
         const data = await req.formData();
 
         const file = data.get("document") as File | null;
@@ -106,9 +116,11 @@ export async function POST(req: NextRequest) {
             .update(buffer)
             .digest("hex");
 
+        // 2. Check for duplicates ONLY within this user's documents
         const { data: existing, error: lookupError } = await supabaseClient
             .from("documents")
             .select("file_name")
+            .eq("user_id", user.id)
             .eq("file_hash", fileHash)
             .limit(1);
 
@@ -125,7 +137,8 @@ export async function POST(req: NextRequest) {
             );
         }
 
-        const storagePath = `${fileHash}${ext}`;
+        // 3. Isolate storage path per user
+        const storagePath = `${user.id}/${fileHash}${ext}`;
 
         const { error: uploadError } = await supabaseClient.storage
             .from("documents")
@@ -146,6 +159,7 @@ export async function POST(req: NextRequest) {
 
         const pages = await extractPages(file.name, arrayBuffer, buffer);
         const allChunks: {
+            user_id: string;
             content: string;
             page_number: number;
             file_name: string;
@@ -157,6 +171,7 @@ export async function POST(req: NextRequest) {
             const pageChunks = chunkText(pageText);
             pageChunks.forEach((chunk) => {
                 allChunks.push({
+                    user_id: user.id,
                     content: chunk,
                     page_number: index + 1,
                     file_name: file.name,
@@ -212,4 +227,3 @@ export async function POST(req: NextRequest) {
         );
     }
 }
-

@@ -2,10 +2,27 @@
 
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { ChatMessage } from "@/interfaces/chat";
-import { LuCheck, LuChevronDown, LuCopy, LuLibrary } from "react-icons/lu";
+import {
+  LuCheck,
+  LuChevronDown,
+  LuCopy,
+  LuLibrary,
+  LuSquare,
+  LuVolume2,
+} from "react-icons/lu";
 import { FOCUS_RING, FileIcon } from "@/components/ui";
 
-export function AssistantMessage({ message }: { message: ChatMessage }) {
+type AssistantMessageProps = {
+  message: ChatMessage;
+  isSpeaking?: boolean;
+  onToggleSpeak?: (message: ChatMessage) => void;
+};
+
+export function AssistantMessage({
+  message,
+  isSpeaking = false,
+  onToggleSpeak,
+}: AssistantMessageProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activePage, setActivePage] = useState<number | null>(null);
   const [jump, setJump] = useState(0);
@@ -59,13 +76,12 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
               title={
                 available ? `Show source from page ${page}` : "No source chunk for this page"
               }
-              className={`mx-0.5 inline-flex items-center rounded-full px-2 align-baseline text-xs font-medium leading-5 tabular-nums transition ${FOCUS_RING} ${
-                !available
+              className={`mx-0.5 inline-flex items-center rounded-full px-2 align-baseline text-xs font-medium leading-5 tabular-nums transition ${FOCUS_RING} ${!available
                   ? "cursor-default bg-[var(--fill)] text-[var(--label-3)]"
                   : isOpen && activePage === page
-                  ? "bg-[var(--accent)] text-white"
-                  : "bg-[var(--tint)] text-[var(--link)] hover:brightness-125"
-              }`}
+                    ? "bg-[var(--accent)] text-white"
+                    : "bg-[var(--tint)] text-[var(--link)] hover:brightness-125"
+                }`}
             >
               Page {page}
             </button>
@@ -101,6 +117,24 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
           )}
           {copied ? "Copied" : "Copy"}
         </button>
+
+        {onToggleSpeak && message.content.trim() && (
+          <button
+            type="button"
+            onClick={() => onToggleSpeak(message)}
+            aria-label={isSpeaking ? "Stop reading message" : "Read message aloud"}
+            aria-pressed={isSpeaking}
+            className={`${actionClass} ${isSpeaking ? "text-[var(--red)]" : ""}`}
+          >
+            {isSpeaking ? (
+              <LuSquare aria-hidden="true" className="h-3 w-3 fill-current text-[var(--red)]" />
+            ) : (
+              <LuVolume2 aria-hidden="true" className="h-3.5 w-3.5 text-[#30b14f]" />
+            )}
+            {isSpeaking ? "Stop" : "Listen"}
+          </button>
+        )}
+
         {sources.length > 0 && (
           <button
             type="button"
@@ -130,11 +164,10 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
               <li
                 key={`${source.id}-${i}`}
                 ref={i === firstMatchIndex ? firstMatchRef : undefined}
-                className={`scroll-mb-40 scroll-mt-20 rounded-2xl border p-4 transition ${
-                  highlighted
+                className={`scroll-mb-40 scroll-mt-20 rounded-2xl border p-4 transition ${highlighted
                     ? "border-[var(--accent)] bg-[var(--tint)]"
                     : "border-transparent bg-[var(--surface)]"
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <span className="flex min-w-0 items-center gap-1.5">
@@ -162,9 +195,8 @@ export function AssistantMessage({ message }: { message: ChatMessage }) {
                   </span>
                 </div>
                 <p
-                  className={`mt-2 break-words text-[13px] leading-relaxed text-[var(--label-2)] ${
-                    highlighted ? "whitespace-pre-wrap" : "line-clamp-3"
-                  }`}
+                  className={`mt-2 break-words text-[13px] leading-relaxed text-[var(--label-2)] ${highlighted ? "whitespace-pre-wrap" : "line-clamp-3"
+                    }`}
                 >
                   {source.content}
                 </p>

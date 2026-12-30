@@ -1,3 +1,34 @@
+export type VoiceSettings = {
+    autoSpeak: boolean;
+    voice: string;
+    speed: number;
+};
+
+export const VOICE_SETTINGS_KEY = "grimoire-voice-settings";
+
+export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+    autoSpeak: true,
+    voice: "troy",
+    speed: 1.0,
+};
+
+export function getVoiceSettings(): VoiceSettings {
+    if (typeof window === "undefined") return DEFAULT_VOICE_SETTINGS;
+    try {
+        const raw = localStorage.getItem(VOICE_SETTINGS_KEY);
+        if (!raw) return DEFAULT_VOICE_SETTINGS;
+        return { ...DEFAULT_VOICE_SETTINGS, ...JSON.parse(raw) };
+    } catch {
+        return DEFAULT_VOICE_SETTINGS;
+    }
+}
+
+export function saveVoiceSettings(settings: VoiceSettings): void {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(VOICE_SETTINGS_KEY, JSON.stringify(settings));
+}
+
+
 export function cleanTextForSpeech(rawText: string): string {
     return rawText
         .replace(/\[Pages?\s+\d+(?:\s*,\s*(?:Page\s+)?\d+)*\]/gi, "")
@@ -6,11 +37,54 @@ export function cleanTextForSpeech(rawText: string): string {
         .trim();
 }
 
+function splitIntoSpeechChunks(text: string, maxChars = 350): string[] {
+    const cleaned = text.trim();
+    if (!cleaned) return [];
+
+    // Split by sentence endings while keeping punctuation
+    const sentences = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) ?? [cleaned];
+    const chunks: string[] = [];
+    let current = "";
+
+    for (const raw of sentences) {
+        const sentence = raw.trim();
+        if (!sentence) continue;
+
+        if ((current + " " + sentence).trim().length <= maxChars) {
+            current = current ? `${current} ${sentence}` : sentence;
+        } else {
+            if (current) chunks.push(current);
+            // If a single sentence itself is huge, split it by spaces
+            if (sentence.length > maxChars) {
+                const words = sentence.split(/\s+/);
+                let part = "";
+                for (const word of words) {
+                    if ((part + " " + word).trim().length <= maxChars) {
+                        part = part ? `${part} ${word}` : word;
+                    } else {
+                        if (part) chunks.push(part);
+                        part = word;
+                    }
+                }
+                current = part;
+            } else {
+                current = sentence;
+            }
+        }
+    }
+
+    if (current) chunks.push(current);
+    return chunks;
+}
+
 let activeAudio: HTMLAudioElement | null = null;
 let activeAudioUrl: string | null = null;
 let ttsAbortController: AbortController | null = null;
+let activeRunId = 0;
 
 export function stopSpeaking(): void {
+    activeRunId++;
+
     if (ttsAbortController) {
         ttsAbortController.abort();
         ttsAbortController = null;
@@ -46,47 +120,84 @@ export async function speakText(
 
     stopSpeaking();
 
+    const runId = activeRunId;
+    const chunks = splitIntoSpeechChunks(cleanText, 350);
+    if (chunks.length === 0) {
+        options?.onEnd?.();
+        return;
+    }
+
     const controller = new AbortController();
     ttsAbortController = controller;
+    let started = false;
 
     try {
-        const res = await fetch("/api/tts", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text: cleanText }),
-            signal: controller.signal,
-        });
+        for (let i = 0; i < chunks.length; i++) {
+            if (controller.signal.aborted || runId !== activeRunId) break;
 
+            const { voice, speed } = getVoiceSettings();
 
-        if (!res.ok) {
-            const errData = (await res.json().catch(() => ({}))) as { error?: string };
-            throw new Error(errData.error || `TTS failed (${res.status})`);
+            const res = await fetch("/api/tts", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    text: chunks[i],
+                    voice,
+                }),
+                signal: controller.signal,
+            });
+            if (!res.ok) {
+                // Retry once after a short pause if rate-limited (429)
+                if (res.status === 429 && !controller.signal.aborted && runId === activeRunId) {
+                    await new Promise((r) => setTimeout(r, 2500));
+                    i--;
+                    continue;
+                }
+                const errData = (await res.json().catch(() => ({}))) as { error?: string };
+                throw new Error(errData.error || `TTS failed (${res.status})`);
+            }
+
+            const blob = await res.blob();
+            if (controller.signal.aborted || runId !== activeRunId) break;
+
+            const url = URL.createObjectURL(blob);
+            activeAudioUrl = url;
+
+            await new Promise<void>((resolve) => {
+                const audio = new Audio(url);
+                audio.playbackRate = speed;
+                activeAudio = audio;
+
+                const cleanup = () => {
+                    if (activeAudio === audio) activeAudio = null;
+                    if (activeAudioUrl === url) {
+                        URL.revokeObjectURL(url);
+                        activeAudioUrl = null;
+                    }
+                    resolve();
+                };
+
+                audio.onplay = () => {
+                    if (!started) {
+                        started = true;
+                        options?.onStart?.();
+                    }
+                };
+                audio.onended = cleanup;
+                audio.onerror = cleanup;
+                audio.play().catch(cleanup);
+            });
         }
-
-        const blob = await res.blob();
-        if (controller.signal.aborted) return;
-
-        const url = URL.createObjectURL(blob);
-        activeAudioUrl = url;
-
-        const audio = new Audio(url);
-        activeAudio = audio;
-
-        audio.onplay = () => options?.onStart?.();
-        audio.onended = () => {
-            stopSpeaking();
-            options?.onEnd?.();
-        };
-        audio.onerror = () => {
-            stopSpeaking();
-            options?.onEnd?.();
-        };
-
-        await audio.play();
     } catch (err) {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || runId !== activeRunId) return;
         console.warn("TTS playback error:", err);
-        options?.onEnd?.();
+    } finally {
+        if (runId === activeRunId) {
+            if (ttsAbortController === controller) {
+                ttsAbortController = null;
+            }
+            options?.onEnd?.();
+        }
     }
 }
 

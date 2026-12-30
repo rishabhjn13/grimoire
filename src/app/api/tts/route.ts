@@ -1,14 +1,35 @@
 import { NextRequest, NextResponse } from "next/server";
 import { groq } from "@/utils/model.config";
 
+const ALLOWED_VOICES = [
+    "autumn",
+    "diana",
+    "hannah",
+    "austin",
+    "daniel",
+    "troy",
+] as const;
+
+type OrpheusVoice = (typeof ALLOWED_VOICES)[number];
+
 export async function POST(req: NextRequest) {
     try {
-        const body = (await req.json().catch(() => ({}))) as { text?: string };
+        const body = (await req.json().catch(() => ({}))) as {
+            text?: string;
+            voice?: string;
+        };
         const text = body.text?.trim() ?? "";
 
         if (!text) {
             return NextResponse.json({ error: "Text is required" }, { status: 400 });
         }
+
+        const requestedVoice = body.voice?.toLowerCase() ?? "troy";
+        const voice: OrpheusVoice = ALLOWED_VOICES.includes(
+            requestedVoice as OrpheusVoice
+        )
+            ? (requestedVoice as OrpheusVoice)
+            : "troy";
 
         // Orpheus works best on shorter chunks; keep it concise and fast
         const maxLen = 800;
@@ -20,10 +41,9 @@ export async function POST(req: NextRequest) {
             }
         }
 
-
         const response = await groq.audio.speech.create({
             model: "canopylabs/orpheus-v1-english",
-            voice: "troy", // options: autumn, diana, hannah, austin, daniel, troy
+            voice,
             input: trimmed,
             response_format: "wav",
         });
