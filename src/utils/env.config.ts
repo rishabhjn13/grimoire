@@ -11,7 +11,7 @@ function requireEnv(name: string): string {
 export const env = {
   NEXT_SUPABASE_URL: requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
   NEXT_SUPABASE_PUBLISHABLE_KEY: requireEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"),
-  SUPABASE_SECRET_KEY: requireEnv("SUPABASE_SECRET_KEY"),
+  SUPABASE_SECRET_KEY: requireEnv("GRIMOIRE_SUPABASE_SECRET_KEY"),
   GROQ_API_KEY: requireEnv("GROQ_API_KEY"),
   GEMINI_API_KEY: requireEnv("GEMINI_API_KEY"),
 } as const;
