@@ -906,8 +906,8 @@ export default function HomePage() {
                 aria-label={isListening ? "Stop listening" : "Ask by voice"}
                 title={isListening ? "Stop listening" : "Ask by voice"}
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition active:scale-90 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING} ${isListening
-                    ? "animate-pulse bg-red-600 text-white"
-                    : "bg-[var(--fill)] text-[#0a84ff] hover:bg-[var(--fill-hover)]"
+                  ? "animate-pulse bg-red-600 text-white"
+                  : "bg-[var(--fill)] text-[#0a84ff] hover:bg-[var(--fill-hover)]"
                   }`}
               >
                 <LuMic aria-hidden="true" className="h-4 w-4" />
