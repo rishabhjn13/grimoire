@@ -75,12 +75,12 @@ const APP_LINKS = [
   {
     label: "Documentation",
     icon: <LuBookOpen className="text-[#0a84ff]" />,
-    href: `${REPO_URL}#readme`,
+    href: `${REPO_URL}#/blob/master/README.md`,
   },
   {
     label: "Report an issue",
     icon: <LuBug className="text-[#ff453a]" />,
-    href: `${REPO_URL}/issues`,
+    href: `https://forms.gle/hj8TBUpmKemf8Cqz7`,
   },
 ];
 
